@@ -33,3 +33,9 @@ Thumbs.db
 # Build outputs
 dist/
 build/
+
+# Data storage (file-based database)
+data/
+
+.vercel
+.env*.local

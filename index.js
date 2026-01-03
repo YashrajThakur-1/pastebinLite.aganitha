@@ -1,7 +1,7 @@
-const express = require('express');
-const { customAlphabet } = require('nanoid');
-const { getKVClient } = require('./lib/db');
-const { getCurrentTime, escapeHtml, isPasteAvailable } = require('./lib/utils');
+import express from 'express';
+import { customAlphabet } from 'nanoid';
+import { getKVClient } from './lib/db.js';
+import { getCurrentTime, escapeHtml, isPasteAvailable } from './lib/utils.js';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -68,12 +68,9 @@ app.post('/api/pastes', async (req, res) => {
     const currentTime = getCurrentTime(req);
 
     // Calculate expiry time
-    let expires_at = null;
-    if (ttl_seconds) {
-      expires_at = currentTime + (ttl_seconds * 1000);
-    }
+    const expires_at = ttl_seconds ? currentTime + (ttl_seconds * 1000) : null;
 
-    // Create paste object
+    // Create paste object using object shorthand
     const paste = {
       id,
       content,
@@ -138,14 +135,10 @@ app.get('/api/pastes/:id', async (req, res) => {
       return res.status(404).json({ error: 'Paste not found' });
     }
 
-    // Calculate remaining views
+    // Calculate remaining views using nullish coalescing
     let remaining_views = null;
     if (paste.max_views !== null && paste.max_views !== undefined) {
-      remaining_views = paste.max_views - paste.current_views;
-      // Ensure no negative values
-      if (remaining_views < 0) {
-        remaining_views = 0;
-      }
+      remaining_views = Math.max(0, paste.max_views - paste.current_views);
     }
 
     // Return paste data
@@ -160,6 +153,154 @@ app.get('/api/pastes/:id', async (req, res) => {
   }
 });
 
+// Helper function for 404 HTML page
+const render404Page = () => `
+  <!DOCTYPE html>
+  <html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Paste Not Found - Pastebin Lite</title>
+    <style>
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+        max-width: 800px;
+        margin: 50px auto;
+        padding: 20px;
+        background: #f5f5f5;
+      }
+      .container {
+        background: white;
+        padding: 40px;
+        border-radius: 8px;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        text-align: center;
+      }
+      h1 { color: #e74c3c; }
+      a {
+        display: inline-block;
+        margin-top: 20px;
+        padding: 10px 20px;
+        background: #3498db;
+        color: white;
+        text-decoration: none;
+        border-radius: 4px;
+      }
+      a:hover { background: #2980b9; }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h1>404 - Paste Not Found</h1>
+      <p>This paste does not exist, has expired, or has exceeded its view limit.</p>
+      <a href="/">Create a new paste</a>
+    </div>
+  </body>
+  </html>
+`;
+
+// Helper function to render paste view page
+const renderPasteView = (paste, metadata) => {
+  const safeContent = escapeHtml(paste.content);
+
+  return `
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+      <meta charset="UTF-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <title>Paste - Pastebin Lite</title>
+      <style>
+        body {
+          font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+          max-width: 900px;
+          margin: 0 auto;
+          padding: 20px;
+          background: #f5f5f5;
+        }
+        .container {
+          background: white;
+          padding: 30px;
+          border-radius: 8px;
+          box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+          margin-top: 0;
+          color: #2c3e50;
+        }
+        .metadata {
+          background: #ecf0f1;
+          padding: 15px;
+          border-radius: 4px;
+          margin-bottom: 20px;
+        }
+        .metadata p {
+          margin: 5px 0;
+          color: #555;
+        }
+        .content {
+          background: #2c3e50;
+          color: #ecf0f1;
+          padding: 20px;
+          border-radius: 4px;
+          white-space: pre-wrap;
+          word-wrap: break-word;
+          font-family: 'Courier New', monospace;
+          font-size: 14px;
+          line-height: 1.5;
+          overflow-x: auto;
+        }
+        .actions {
+          margin-top: 20px;
+          display: flex;
+          gap: 10px;
+        }
+        .btn {
+          padding: 10px 20px;
+          background: #3498db;
+          color: white;
+          text-decoration: none;
+          border-radius: 4px;
+          border: none;
+          cursor: pointer;
+          font-size: 14px;
+        }
+        .btn:hover {
+          background: #2980b9;
+        }
+        .btn-secondary {
+          background: #95a5a6;
+        }
+        .btn-secondary:hover {
+          background: #7f8c8d;
+        }
+      </style>
+    </head>
+    <body>
+      <div class="container">
+        <h1>📋 Paste Content</h1>
+        ${metadata ? `<div class="metadata">${metadata}</div>` : ''}
+        <div class="content">${safeContent}</div>
+        <div class="actions">
+          <a href="/" class="btn">Create New Paste</a>
+          <button onclick="copyToClipboard()" class="btn btn-secondary">Copy to Clipboard</button>
+        </div>
+      </div>
+      <script>
+        function copyToClipboard() {
+          const content = ${JSON.stringify(paste.content)};
+          navigator.clipboard.writeText(content).then(() => {
+            alert('Copied to clipboard!');
+          }).catch(err => {
+            console.error('Failed to copy:', err);
+          });
+        }
+      </script>
+    </body>
+    </html>
+  `;
+};
+
 // View a paste (HTML)
 app.get('/p/:id', async (req, res) => {
   try {
@@ -170,50 +311,7 @@ app.get('/p/:id', async (req, res) => {
     const pasteData = await kv.get(`paste:${id}`);
 
     if (!pasteData) {
-      return res.status(404).send(`
-        <!DOCTYPE html>
-        <html lang="en">
-        <head>
-          <meta charset="UTF-8">
-          <meta name="viewport" content="width=device-width, initial-scale=1.0">
-          <title>Paste Not Found - Pastebin Lite</title>
-          <style>
-            body {
-              font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-              max-width: 800px;
-              margin: 50px auto;
-              padding: 20px;
-              background: #f5f5f5;
-            }
-            .container {
-              background: white;
-              padding: 40px;
-              border-radius: 8px;
-              box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-              text-align: center;
-            }
-            h1 { color: #e74c3c; }
-            a {
-              display: inline-block;
-              margin-top: 20px;
-              padding: 10px 20px;
-              background: #3498db;
-              color: white;
-              text-decoration: none;
-              border-radius: 4px;
-            }
-            a:hover { background: #2980b9; }
-          </style>
-        </head>
-        <body>
-          <div class="container">
-            <h1>404 - Paste Not Found</h1>
-            <p>This paste does not exist, has expired, or has exceeded its view limit.</p>
-            <a href="/">Create a new paste</a>
-          </div>
-        </body>
-        </html>
-      `);
+      return res.status(404).send(render404Page());
     }
 
     const paste = typeof pasteData === 'string' ? JSON.parse(pasteData) : pasteData;
@@ -221,166 +319,25 @@ app.get('/p/:id', async (req, res) => {
 
     // Check if paste is available BEFORE incrementing views
     if (!isPasteAvailable(paste, currentTime)) {
-      return res.status(404).send(`
-        <!DOCTYPE html>
-        <html lang="en">
-        <head>
-          <meta charset="UTF-8">
-          <meta name="viewport" content="width=device-width, initial-scale=1.0">
-          <title>Paste Not Found - Pastebin Lite</title>
-          <style>
-            body {
-              font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-              max-width: 800px;
-              margin: 50px auto;
-              padding: 20px;
-              background: #f5f5f5;
-            }
-            .container {
-              background: white;
-              padding: 40px;
-              border-radius: 8px;
-              box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-              text-align: center;
-            }
-            h1 { color: #e74c3c; }
-            a {
-              display: inline-block;
-              margin-top: 20px;
-              padding: 10px 20px;
-              background: #3498db;
-              color: white;
-              text-decoration: none;
-              border-radius: 4px;
-            }
-            a:hover { background: #2980b9; }
-          </style>
-        </head>
-        <body>
-          <div class="container">
-            <h1>404 - Paste Not Found</h1>
-            <p>This paste has expired or has exceeded its view limit.</p>
-            <a href="/">Create a new paste</a>
-          </div>
-        </body>
-        </html>
-      `);
+      return res.status(404).send(render404Page());
     }
 
     // Increment view count for HTML views as well
     paste.current_views += 1;
     await kv.set(`paste:${id}`, JSON.stringify(paste));
 
-    // Escape content to prevent XSS
-    const safeContent = escapeHtml(paste.content);
-
-    // Calculate metadata
+    // Calculate metadata using template literals
     let metadata = '';
     if (paste.expires_at) {
       const expiryDate = new Date(paste.expires_at);
       metadata += `<p><strong>Expires:</strong> ${expiryDate.toLocaleString()}</p>`;
     }
     if (paste.max_views !== null && paste.max_views !== undefined) {
-      const remaining = paste.max_views - paste.current_views;
-      metadata += `<p><strong>Remaining views:</strong> ${remaining >= 0 ? remaining : 0}</p>`;
+      const remaining = Math.max(0, paste.max_views - paste.current_views);
+      metadata += `<p><strong>Remaining views:</strong> ${remaining}</p>`;
     }
 
-    res.status(200).send(`
-      <!DOCTYPE html>
-      <html lang="en">
-      <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Paste - Pastebin Lite</title>
-        <style>
-          body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-            max-width: 900px;
-            margin: 0 auto;
-            padding: 20px;
-            background: #f5f5f5;
-          }
-          .container {
-            background: white;
-            padding: 30px;
-            border-radius: 8px;
-            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-          }
-          h1 {
-            margin-top: 0;
-            color: #2c3e50;
-          }
-          .metadata {
-            background: #ecf0f1;
-            padding: 15px;
-            border-radius: 4px;
-            margin-bottom: 20px;
-          }
-          .metadata p {
-            margin: 5px 0;
-            color: #555;
-          }
-          .content {
-            background: #2c3e50;
-            color: #ecf0f1;
-            padding: 20px;
-            border-radius: 4px;
-            white-space: pre-wrap;
-            word-wrap: break-word;
-            font-family: 'Courier New', monospace;
-            font-size: 14px;
-            line-height: 1.5;
-            overflow-x: auto;
-          }
-          .actions {
-            margin-top: 20px;
-            display: flex;
-            gap: 10px;
-          }
-          .btn {
-            padding: 10px 20px;
-            background: #3498db;
-            color: white;
-            text-decoration: none;
-            border-radius: 4px;
-            border: none;
-            cursor: pointer;
-            font-size: 14px;
-          }
-          .btn:hover {
-            background: #2980b9;
-          }
-          .btn-secondary {
-            background: #95a5a6;
-          }
-          .btn-secondary:hover {
-            background: #7f8c8d;
-          }
-        </style>
-      </head>
-      <body>
-        <div class="container">
-          <h1>📋 Paste Content</h1>
-          ${metadata ? `<div class="metadata">${metadata}</div>` : ''}
-          <div class="content">${safeContent}</div>
-          <div class="actions">
-            <a href="/" class="btn">Create New Paste</a>
-            <button onclick="copyToClipboard()" class="btn btn-secondary">Copy to Clipboard</button>
-          </div>
-        </div>
-        <script>
-          function copyToClipboard() {
-            const content = ${JSON.stringify(paste.content)};
-            navigator.clipboard.writeText(content).then(() => {
-              alert('Copied to clipboard!');
-            }).catch(err => {
-              console.error('Failed to copy:', err);
-            });
-          }
-        </script>
-      </body>
-      </html>
-    `);
+    res.status(200).send(renderPasteView(paste, metadata));
   } catch (error) {
     console.error('Error viewing paste:', error);
     res.status(500).send('Internal server error');
@@ -392,4 +349,4 @@ app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
 });
 
-module.exports = app;
+export default app;
